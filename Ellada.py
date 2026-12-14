@@ -108,17 +108,49 @@ def resolve_merchant_id(session: requests.Session, raw_input: str) -> tuple[str,
             return mid, final_url
     raise ValueError(f"Не удалось определить ID магазина по ссылке: {text}")
 
+def _slugify(text: str) -> str:
+    translit = {
+        'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'yo',
+        'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'j', 'к': 'k', 'л': 'l', 'м': 'm',
+        'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u',
+        'ф': 'f', 'х': 'h', 'ц': 'c', 'ч': 'ch', 'ш': 'sh', 'щ': 'shch',
+        'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya',
+    }
+    text = str(text).lower()
+    text = ''.join(translit.get(ch, ch) for ch in text)
+
+    # всё, что не буква и не цифра - меняем на пробел
+    cleaned = []
+    for ch in text:
+        if ch.isalnum():
+            cleaned.append(ch)
+        else:
+            cleaned.append(' ')
+    # split() сам выкидывает лишние пробелы, а join склеивает через -
+    slug = '-'.join(''.join(cleaned).split())
+    return slug or "tovar"
+
 def _extract_products_from_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for item in items:
         pid = str(item.get("id") or item.get("productId") or item.get("masterSku") or "")
         name = item.get("title") or item.get("name") or item.get("productName") or f"Товар {pid}"
         price = item.get("unitPrice") or item.get("price") or item.get("minPrice")
-        shop_link = item.get("shopLink") or ""
-        if shop_link and shop_link.startswith("/"):
-            shop_link = f"https://kaspi.kz{shop_link}"
-        elif not shop_link and pid:
-            shop_link = f"https://kaspi.kz/shop/p/-{pid}/"
+        shop_link = item.get("shopLink") or item.get("link") or item.get("url") or ""
+
+        if shop_link:
+            shop_link = shop_link.split("?")[0]
+            if shop_link.startswith("/"):
+                shop_link = f"https://kaspi.kz{shop_link}"
+            if "kaspi.kz/p/" in shop_link:
+                shop_link = shop_link.replace("kaspi.kz/p/", "kaspi.kz/shop/p/")
+            if f"/shop/p/-{pid}/" in shop_link or shop_link.endswith(f"/shop/p/{pid}/"):
+                slug = _slugify(name)
+                shop_link = f"https://kaspi.kz/shop/p/{slug}-{pid}/"
+        elif pid:
+            slug = _slugify(name)
+            shop_link = f"https://kaspi.kz/shop/p/{slug}-{pid}/"
+
         if pid and price is not None:
             result.append({"id": pid, "name": name, "my_price": float(price), "url": shop_link})
     return result
