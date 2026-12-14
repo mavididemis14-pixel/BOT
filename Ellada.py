@@ -476,7 +476,7 @@ async def cmd_watch(message: Message) -> None:
         return
     raw_url = parts[1]
     city_id = parts[2] if len(parts) >= 3 and re.fullmatch(r"\d{9}", parts[2]) else DEFAULT_CITY_ID
-    limit = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else 100
+    limit = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else 1000
     status_msg = await message.answer(f"Включаю слежку... Первая проверка, пару минут...")
     try:
         session = requests.Session()
