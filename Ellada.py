@@ -20,10 +20,12 @@ DEFAULT_HEADERS = {
     "Referer": "https://kaspi.kz/",
 }
 DEFAULT_CITY_ID = "750000000"
-WATCH_FILE = "watches.json"
+DATA_DIR = os.getenv("DATA_DIR", "/data")
+os.makedirs(DATA_DIR, exist_ok=True)
+WATCH_FILE = os.path.join(DATA_DIR, "watches.json")
 CHECK_INTERVAL = 900
 watches: dict[str, dict] = {}
-USERS_FILE = "users.json"
+USERS_FILE = os.path.join(DATA_DIR, "users.json")
 TRIAL_DAYS = 7
 PRICE_STARS = 100
 SUB_DAYS = 30
