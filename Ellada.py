@@ -572,14 +572,6 @@ async def handle_link(message: Message) -> None:
     await status_msg.delete()
     for part in split_message(report):
         await message.answer(part, disable_web_page_preview=True)
-
-async def main():
-    global bot_instance
-    load_watches()
-    bot_instance = Bot(token=BOT_TOKEN)
-    asyncio.create_task(watch_loop())
-    await dp.start_polling(bot_instance)
-
 if __name__ == "__main__":
     asyncio.run(main())
 @dp.message(Command("balance"))
@@ -590,4 +582,12 @@ async def cmd_balance(message: Message):
         bal = await bot_instance.get_my_star_balance()
         await message.answer(f"⭐ Баланс бота: {bal.amount} звёзд")
     except Exception as e:
-        await message.answer(f"Не получилось узнать баланс: {e}")\
+        await message.answer(f"Не получилось узнать баланс: {e}")  
+
+async def main():
+    global bot_instance
+    load_watches()
+    bot_instance = Bot(token=BOT_TOKEN)
+    asyncio.create_task(watch_loop())
+    await dp.start_polling(bot_instance)
+
