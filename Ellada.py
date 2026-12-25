@@ -588,4 +588,6 @@ async def main():
     bot_instance = Bot(token=BOT_TOKEN)
     asyncio.create_task(watch_loop())
     await dp.start_polling(bot_instance)
+if __name__ == "__main__":
+    asyncio.run(main())
 
