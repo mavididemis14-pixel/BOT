@@ -29,7 +29,7 @@ print("DATA_DIR =", DATA_DIR, "файлы:", os.listdir(DATA_DIR), flush=True)
 CHECK_INTERVAL = 900
 watches: dict[str, dict] = {}
 TRIAL_DAYS = 7
-PRICE_STARS = 100
+PRICE_STARS = 40
 SUB_DAYS = 30
 ADMIN_IDS = [8357953083]
 
