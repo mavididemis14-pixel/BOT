@@ -572,8 +572,6 @@ async def handle_link(message: Message) -> None:
     await status_msg.delete()
     for part in split_message(report):
         await message.answer(part, disable_web_page_preview=True)
-if __name__ == "__main__":
-    asyncio.run(main())
 @dp.message(Command("balance"))
 async def cmd_balance(message: Message):
     if not is_admin(message.from_user.id):
