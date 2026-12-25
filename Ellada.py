@@ -541,7 +541,15 @@ async def cmd_pay(message: Message):
 @dp.pre_checkout_query()
 async def pre_checkout(pre: PreCheckoutQuery):
     await pre.answer(ok=True)
-
+@dp.message(Command("balance"))
+async def cmd_balance(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    try:
+        bal = await bot_instance.get_my_star_balance()
+        await message.answer(f"⭐ Баланс бота: {bal.amount} звёзд")
+    except Exception as e:
+        await message.answer(f"Не получилось узнать баланс: {e}")
 @dp.message(F.successful_payment)
 async def on_pay(message: Message):
     uid = str(message.from_user.id)
@@ -572,16 +580,6 @@ async def handle_link(message: Message) -> None:
     await status_msg.delete()
     for part in split_message(report):
         await message.answer(part, disable_web_page_preview=True)
-@dp.message(Command("balance"))
-async def cmd_balance(message: Message):
-    if not is_admin(message.from_user.id):
-        return
-    try:
-        bal = await bot_instance.get_my_star_balance()
-        await message.answer(f"⭐ Баланс бота: {bal.amount} звёзд")
-    except Exception as e:
-        await message.answer(f"Не получилось узнать баланс: {e}")  
-
 async def main():
     global bot_instance
     load_watches()
