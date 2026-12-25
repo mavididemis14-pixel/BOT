@@ -582,3 +582,12 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+@dp.message(Command("balance"))
+async def cmd_balance(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    try:
+        bal = await bot_instance.get_my_star_balance()
+        await message.answer(f"⭐ Баланс бота: {bal.amount} звёзд")
+    except Exception as e:
+        await message.answer(f"Не получилось узнать баланс: {e}")\
