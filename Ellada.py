@@ -10,7 +10,7 @@ from aiogram.types import Message, LabeledPrice, PreCheckoutQuery
 from bs4 import BeautifulSoup
 import requests
 
-BOT_TOKEN = "9287846474:AAGIHuJVu6nILOQupHTfrlr3xV8uq-W6E0g"
+BOT_TOKEN = os.environ["BOT_TOKEN"]
 
 DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -20,32 +20,45 @@ DEFAULT_HEADERS = {
     "Referer": "https://kaspi.kz/",
 }
 DEFAULT_CITY_ID = "750000000"
-DATA_DIR = os.getenv("DATA_DIR", "/data")
+DATA_DIR = os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or os.getenv("DATA_DIR", "/data")
 os.makedirs(DATA_DIR, exist_ok=True)
 WATCH_FILE = os.path.join(DATA_DIR, "watches.json")
+USERS_FILE = os.path.join(DATA_DIR, "users.json")
+print("DATA_DIR =", DATA_DIR, "файлы:", os.listdir(DATA_DIR), flush=True)
+
 CHECK_INTERVAL = 900
 watches: dict[str, dict] = {}
-USERS_FILE = os.path.join(DATA_DIR, "users.json")
 TRIAL_DAYS = 7
 PRICE_STARS = 100
 SUB_DAYS = 30
-ADMIN_IDS = [8357953083]  # СЮДА ТВОЙ ID из @userinfobot
+ADMIN_IDS = [8357953083]
 
-def load_users():
-    if os.path.exists(USERS_FILE):
+def atomic_save(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+def load_json(path):
+    if os.path.exists(path):
         try:
-            with open(USERS_FILE, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8") as f:
                 return json.load(f)
-        except Exception:
+        except Exception as e:
+            print(f"БИТЫЙ JSON {path}: {e}", flush=True)
             return {}
     return {}
 
+def load_users():
+    return load_json(USERS_FILE)
+
 def save_users(u):
     try:
-        with open(USERS_FILE, "w", encoding="utf-8") as f:
-            json.dump(u, f, ensure_ascii=False, indent=2)
+        atomic_save(USERS_FILE, u)
     except Exception as e:
-        print(f"Ошибка сохранения юзеров: {e}")
+        print(f"Ошибка сохранения юзеров: {e}", flush=True)
 
 users_db = load_users()
 
@@ -67,19 +80,13 @@ def has_access(user_id: int) -> tuple[bool, str]:
 
 def load_watches():
     global watches
-    if os.path.exists(WATCH_FILE):
-        try:
-            with open(WATCH_FILE, "r", encoding="utf-8") as f:
-                watches = json.load(f)
-        except Exception:
-            watches = {}
+    watches = load_json(WATCH_FILE)
 
 def save_watches():
     try:
-        with open(WATCH_FILE, "w", encoding="utf-8") as f:
-            json.dump(watches, f, ensure_ascii=False, indent=2)
+        atomic_save(WATCH_FILE, watches)
     except Exception as e:
-        print(f"Ошибка сохранения: {e}")
+        print(f"Ошибка сохранения: {e}", flush=True)
 
 def resolve_merchant_id(session: requests.Session, raw_input: str) -> tuple[str, str]:
     text = raw_input.strip()
@@ -120,15 +127,7 @@ def _slugify(text: str) -> str:
     }
     text = str(text).lower()
     text = ''.join(translit.get(ch, ch) for ch in text)
-
-    # всё, что не буква и не цифра - меняем на пробел
-    cleaned = []
-    for ch in text:
-        if ch.isalnum():
-            cleaned.append(ch)
-        else:
-            cleaned.append(' ')
-    # split() сам выкидывает лишние пробелы, а join склеивает через -
+    cleaned = [ch if ch.isalnum() else ' ' for ch in text]
     slug = '-'.join(''.join(cleaned).split())
     return slug or "tovar"
 
@@ -139,7 +138,6 @@ def _extract_products_from_items(items: list[dict[str, Any]]) -> list[dict[str, 
         name = item.get("title") or item.get("name") or item.get("productName") or f"Товар {pid}"
         price = item.get("unitPrice") or item.get("price") or item.get("minPrice")
         shop_link = item.get("shopLink") or item.get("link") or item.get("url") or ""
-
         if shop_link:
             shop_link = shop_link.split("?")[0]
             if shop_link.startswith("/"):
@@ -147,12 +145,9 @@ def _extract_products_from_items(items: list[dict[str, Any]]) -> list[dict[str, 
             if "kaspi.kz/p/" in shop_link:
                 shop_link = shop_link.replace("kaspi.kz/p/", "kaspi.kz/shop/p/")
             if f"/shop/p/-{pid}/" in shop_link or shop_link.endswith(f"/shop/p/{pid}/"):
-                slug = _slugify(name)
-                shop_link = f"https://kaspi.kz/shop/p/{slug}-{pid}/"
+                shop_link = f"https://kaspi.kz/shop/p/{_slugify(name)}-{pid}/"
         elif pid:
-            slug = _slugify(name)
-            shop_link = f"https://kaspi.kz/shop/p/{slug}-{pid}/"
-
+            shop_link = f"https://kaspi.kz/shop/p/{_slugify(name)}-{pid}/"
         if pid and price is not None:
             result.append({"id": pid, "name": name, "my_price": float(price), "url": shop_link})
     return result
@@ -278,7 +273,7 @@ def run_competitor_check(raw_url: str, city_id: str = DEFAULT_CITY_ID, limit: in
     merchant_id, resolved_url = resolve_merchant_id(session, raw_url)
     products = fetch_merchant_products(session=session, merchant_id=merchant_id, city_id=city_id, max_items=limit)
     if not products:
-        return f"Магазин ID: {merchant_id}\nНе удалось получить список товаров. Возможно, изменился формат API 【entity-Kaspi¦canonical_name=Kaspi】 или требуется передача cookies."
+        return f"Магазин ID: {merchant_id}\nНе удалось получить список товаров. Возможно, изменился формат API Kaspi или требуется передача cookies."
     lines: list[str] = [f"Магазин ID: {merchant_id} | Город: {city_id}", f"Проверено товаров: {len(products)}", f"Источник: {resolved_url}", ""]
     for idx, prod in enumerate(products, start=1):
         my_price = prod["my_price"]
@@ -327,7 +322,7 @@ def split_message(text: str, chunk_size: int = 3900) -> list[str]:
                 current = []
                 current_len = 0
             for i in range(0, len(line), chunk_size):
-                chunks.append(line[i : i + chunk_size])
+                chunks.append(line[i:i + chunk_size])
             continue
         if current_len + len(line) > chunk_size:
             chunks.append("".join(current))
@@ -362,9 +357,8 @@ async def watch_loop():
                 for alert in alerts:
                     await bot_instance.send_message(int(chat_id_str), alert, disable_web_page_preview=True)
             except Exception as e:
-                print(f"Ошибка watch {chat_id_str}: {e}")
+                print(f"Ошибка watch {chat_id_str}: {e}", flush=True)
 
-# ===== 8) АДМИН ПАНЕЛЬ =====
 def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
 
@@ -511,7 +505,7 @@ async def cmd_watch(message: Message) -> None:
     raw_url = parts[1]
     city_id = parts[2] if len(parts) >= 3 and re.fullmatch(r"\d{9}", parts[2]) else DEFAULT_CITY_ID
     limit = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else 1000
-    status_msg = await message.answer(f"Включаю слежку... Первая проверка, пару минут...")
+    status_msg = await message.answer("Включаю слежку... Первая проверка, пару минут...")
     try:
         session = requests.Session()
         merchant_id, _ = await asyncio.to_thread(resolve_merchant_id, session, raw_url)
@@ -540,6 +534,25 @@ async def cmd_status(message: Message) -> None:
     watch_text = f"👀 Слежу за: {w['merchant_id']} Товаров: {len(w.get('last_state', {}))}" if w else "Слежка не включена. /watch <ссылка>"
     await message.answer(f"Подписка: {msg}\nДоступ: {'✅ есть' if ok else '❌ нет'}\n{watch_text}\n\nОплатить: /pay")
 
+@dp.message(Command("pay"))
+async def cmd_pay(message: Message):
+    await message.answer_invoice(title="Подписка Kaspi Bot", description="Доступ на 30 дней ко всем функциям", payload="sub_30_days", currency="XTR", prices=[LabeledPrice(label="Подписка 30 дней", amount=PRICE_STARS)])
+
+@dp.pre_checkout_query()
+async def pre_checkout(pre: PreCheckoutQuery):
+    await pre.answer(ok=True)
+
+@dp.message(F.successful_payment)
+async def on_pay(message: Message):
+    uid = str(message.from_user.id)
+    now = time.time()
+    user = users_db.get(uid, {})
+    base = max(user.get("paid_until", 0), now)
+    user["paid_until"] = base + SUB_DAYS * 86400
+    users_db[uid] = user
+    save_users(users_db)
+    await message.answer(f"✅ Оплата прошла! Подписка до {time.strftime('%d.%m.%Y', time.localtime(user['paid_until']))}")
+
 @dp.message(F.text)
 async def handle_link(message: Message) -> None:
     text = (message.text or "").strip()
@@ -559,25 +572,6 @@ async def handle_link(message: Message) -> None:
     await status_msg.delete()
     for part in split_message(report):
         await message.answer(part, disable_web_page_preview=True)
-
-@dp.message(Command("pay"))
-async def cmd_pay(message: Message):
-    await message.answer_invoice(title="Подписка Kaspi Bot", description="Доступ на 30 дней ко всем функциям", payload="sub_30_days", currency="XTR", prices=[LabeledPrice(label="Подписка 30 дней", amount=PRICE_STARS)])
-
-@dp.pre_checkout_query()
-async def pre_checkout(pre: PreCheckoutQuery):
-    await pre.answer(ok=True)
-
-@dp.message(F.successful_payment)
-async def on_pay(message: Message):
-    uid = str(message.from_user.id)
-    now = time.time()
-    user = users_db.get(uid, {})
-    base = max(user.get("paid_until", 0), now)
-    user["paid_until"] = base + SUB_DAYS * 86400
-    users_db[uid] = user
-    save_users(users_db)
-    await message.answer(f"✅ Оплата прошла! Подписка до {time.strftime('%d.%m.%Y', time.localtime(user['paid_until']))}")
 
 async def main():
     global bot_instance
